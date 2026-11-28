@@ -211,6 +211,7 @@ export default function JustificacionesView({ prefill, onConsumePrefill }) {
               prefill={prefill}
               onConsumePrefill={onConsumePrefill}
               onCreated={upsertTicket}
+              onRefreshTickets={refreshTickets}
               onSuccess={(mensaje) => {
                 setNotice(mensaje);
                 setActionError(null);

@@ -2,14 +2,17 @@
   "expo": {
     "name": "Educa360",
     "slug": "educa360-app",
+    "scheme": "educa360",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/logo.png",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "pe.edu.educa360"
     },
     "android": {
+      "package": "pe.edu.educa360",
       "adaptiveIcon": {
         "foregroundImage": "./assets/logo.png",
         "backgroundColor": "#5F348F"
@@ -40,6 +43,14 @@
         {
           "color": "#5F348F",
           "defaultChannel": "default"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Educa360 usa tu ubicación para mostrarte la distancia al colegio.",
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false
         }
       ],
       "@react-native-community/datetimepicker",

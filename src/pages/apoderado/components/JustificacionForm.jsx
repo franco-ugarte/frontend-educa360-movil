@@ -33,10 +33,12 @@ function fechaDesdeApi(text) {
 }
 
 /** Traduce el error del backend a un mensaje útil para el apoderado. */
-function mensajeDeError(e) {
+function mensajeDeError(e, fecha) {
   if (!e) return 'No se pudo registrar la justificación.';
   if (e.status === 409) {
-    return 'Ya existe una justificación activa para esa fecha o bloque. Revisa el historial de este hijo.';
+    return `Ya existe una justificación activa para el ${fechaCorta(
+      fecha
+    )} o para el bloque elegido. Revisa el historial de este hijo.`;
   }
   if (e.status === 404) {
     return 'La fecha elegida no tiene matrícula o bloque válido para este hijo.';
@@ -139,6 +141,13 @@ export default function JustificacionForm({
     onConsumePrefill?.();
   }, [prefill, onOpenChange, onConsumePrefill]);
 
+  // Al abrir, se refresca el historial para que el aviso de "ya justificado"
+  // no venga de datos viejos o del hijo anterior.
+  useEffect(() => {
+    if (!open) return;
+    onRefreshTickets?.();
+  }, [open, onRefreshTickets]);
+
   const cambiarFecha = (event, date) => {
     if (Platform.OS !== 'ios') setShowPicker(false);
     if (event?.type === 'set' && date) {
@@ -173,7 +182,6 @@ export default function JustificacionForm({
     }
   };
 
-  const bloqueInvalido = bloqueId == null ? hayActivo : bloqueBloqueado(bloqueId);
   const sinMatricula = !hijo?.seccionEtiqueta;
   const retirado = hijo?.situacionFinal === 'RETIRADO';
   const bloqueadoPorMatricula = sinMatricula || retirado;
@@ -182,7 +190,7 @@ export default function JustificacionForm({
   );
 
   const enviar = async () => {
-    if (!hijo || saving) return;
+    if (!hijo || saving || enviandoRef.current) return;
     const texto = motivo.trim();
 
     if (bloqueadoPorMatricula) {
@@ -201,18 +209,23 @@ export default function JustificacionForm({
       setError('Selecciona una fecha válida.');
       return;
     }
-    if (bloqueInvalido) {
-      setError(
-        bloqueId == null
-          ? 'Ya existe una justificación activa para ese día.'
-          : 'Ya existe una justificación activa para ese bloque.'
-      );
-      return;
-    }
 
+    enviandoRef.current = true;
     setSaving(true);
     setError(null);
     try {
+      // La lista en memoria puede estar vieja o mezclada al cambiar de hijo:
+      // se revalida contra el servidor antes de enviar. Si la consulta falla,
+      // se intenta igual y el backend sigue siendo la autoridad final (409).
+      const frescos = onRefreshTickets ? await onRefreshTickets() : null;
+      if (Array.isArray(frescos)) {
+        const conflictos = conflictosEn(frescos, apiFecha, bloqueId);
+        if (conflictos.length) {
+          setError(mensajeConflicto(conflictos, fecha));
+          return;
+        }
+      }
+
       const ticket = await crearTicket(hijo.estudianteId, {
         fechaInasistencia: apiFecha,
         motivo: texto,
@@ -243,8 +256,9 @@ export default function JustificacionForm({
       onOpenChange?.(false);
       onSuccess?.(mensaje);
     } catch (e) {
-      setError(mensajeDeError(e));
+      setError(mensajeDeError(e, fecha));
     } finally {
+      enviandoRef.current = false;
       setSaving(false);
     }
   };
@@ -254,7 +268,10 @@ export default function JustificacionForm({
       <TouchableOpacity
         style={styles.formHeader}
         activeOpacity={0.85}
-        onPress={() => onOpenChange?.(!open)}
+        onPress={() => {
+          setError(null);
+          onOpenChange?.(!open);
+        }}
       >
         <View style={styles.formHeaderIcon}>
           <Ionicons name="document-text-outline" size={20} color={colors.primary} />
@@ -333,10 +350,8 @@ export default function JustificacionForm({
             style={[
               styles.scopeOption,
               bloqueId == null && styles.scopeOptionActive,
-              hayActivo && { opacity: 0.5 },
             ]}
             activeOpacity={0.85}
-            disabled={hayActivo}
             onPress={() => setBloqueId(null)}
           >
             <View
@@ -367,10 +382,8 @@ export default function JustificacionForm({
                 style={[
                   styles.scopeOption,
                   active && styles.scopeOptionActive,
-                  blocked && { opacity: 0.45 },
                 ]}
                 activeOpacity={0.85}
-                disabled={blocked}
                 onPress={() => setBloqueId(bloque.bloqueId)}
               >
                 <View
@@ -406,8 +419,8 @@ export default function JustificacionForm({
             <View style={styles.formWarning}>
               <Ionicons name="warning-outline" size={16} color={colors.warningText} />
               <Text style={styles.formWarningText}>
-                Ya existe una justificación activa para esta fecha. Elige otro
-                bloque o espera la resolución de Secretaría.
+                El historial ya tiene una justificación para esta fecha. Solo se
+                aceptará otra si corresponde a un bloque distinto.
               </Text>
             </View>
           ) : null}
@@ -499,11 +512,10 @@ export default function JustificacionForm({
           <TouchableOpacity
             style={[
               styles.submitBtn,
-              (saving || bloqueInvalido || bloqueadoPorMatricula) &&
-                styles.submitBtnDisabled,
+              (saving || bloqueadoPorMatricula) && styles.submitBtnDisabled,
             ]}
             activeOpacity={0.85}
-            disabled={saving || bloqueInvalido || bloqueadoPorMatricula}
+            disabled={saving || bloqueadoPorMatricula}
             onPress={enviar}
           >
             <Ionicons
@@ -534,4 +546,5 @@ JustificacionForm.propTypes = {
   onConsumePrefill: PropTypes.func,
   onCreated: PropTypes.func,
   onSuccess: PropTypes.func,
+  onRefreshTickets: PropTypes.func,
 };

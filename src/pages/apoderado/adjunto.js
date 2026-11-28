@@ -1,4 +1,4 @@
-import { Alert, Linking, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
@@ -10,26 +10,19 @@ export const MAX_SUSTENTO_BYTES = 5 * 1024 * 1024;
 const EXTENSIONES_SUSTENTO = ['jpg', 'jpeg', 'png', 'pdf'];
 
 /**
- * Si el permiso se puede pedir de nuevo, el mensaje vuelve al formulario.
- * Si fue denegado permanentemente, se ofrece abrir Ajustes desde un Alert.
+ * El error se muestra dentro del formulario, nunca abriendo Ajustes por su
+ * cuenta. Si el permiso quedó bloqueado, el mensaje indica cómo activarlo.
  */
 function avisoPermiso(mensaje, canAskAgain) {
-  if (canAskAgain) {
-    throw new Error(mensaje);
-  }
-  Alert.alert(
-    'Permiso desactivado',
-    `${mensaje} Actívalo en Configuración para adjuntar el sustento.`,
-    [
-      { text: 'Ahora no', style: 'cancel' },
-      { text: 'Abrir Configuración', onPress: () => Linking.openSettings() },
-    ]
+  if (canAskAgain) throw new Error(mensaje);
+  throw new Error(
+    `${mensaje} El permiso está bloqueado; actívalo en los ajustes del teléfono para adjuntar el sustento.`
   );
 }
 
 /**
  * Abre cámara o galería y devuelve el asset (o null si se cancela).
- * Siempre pide el permiso antes de lanzar el selector nativo.
+ * La cámara pide permiso en el momento; la galería usa el selector del sistema.
  */
 export async function elegirImagen(origen) {
   if (origen === 'camera') {
@@ -46,11 +39,8 @@ export async function elegirImagen(origen) {
     return result.canceled ? null : result.assets?.[0] || null;
   }
 
-  const { status, canAskAgain } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (status !== 'granted') {
-    avisoPermiso('Necesitamos permiso para acceder a tus fotos.', canAskAgain);
-    return null;
-  }
+  // La galería usa el selector del sistema: no requiere permiso propio en
+  // Android/iOS modernos, así que no se muestra ningún diálogo extra.
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     allowsEditing: true,

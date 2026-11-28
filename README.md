@@ -10,7 +10,7 @@ servidor y el móvil solo la presenta y ejecuta las acciones propias del celular
 |---|---|
 | **Roles** | Estudiante · Apoderado · Docente (Admin y Secretaría ven un aviso de uso web) |
 | **Stack** | Expo SDK 58 · React Native 0.88 · React 19 · React Navigation 7 |
-| **Nativas** | Cámara/galería · Selector de PDF · Notificaciones locales · Selector de fecha · AsyncStorage |
+| **Nativas** | Cámara/galería · Selector de PDF · Notificaciones locales · Selector de fecha · Ubicación y mapa · AsyncStorage |
 | **Tiempo real** | WebSocket STOMP en `/ws` con el JWT; funciona en Expo Go y en builds nativos |
 | **Identidad** | Morado `#5F348F`, ámbar `#F9B201` y `assets/logo.png` |
 
@@ -35,11 +35,12 @@ servidor y el móvil solo la presenta y ejecuta las acciones propias del celular
 15. [Reglas de negocio que respeta la app](#reglas-de-negocio-que-respeta-la-app)
 16. [Decisiones de alcance y limitaciones](#decisiones-de-alcance-y-limitaciones)
 17. [Pruebas y validaciones](#pruebas-y-validaciones)
-18. [Rúbrica del proyecto final](#rúbrica-del-proyecto-final)
-19. [Guion para el video demo](#guion-para-el-video-demo)
-20. [Convenciones para extender la app](#convenciones-para-extender-la-app)
-21. [Solución de problemas](#solución-de-problemas)
-22. [Créditos y licencia](#créditos-y-licencia)
+18. [Publicación y builds con EAS](#publicación-y-builds-con-eas)
+19. [Rúbrica del proyecto final](#rúbrica-del-proyecto-final)
+20. [Guion para el video demo](#guion-para-el-video-demo)
+21. [Convenciones para extender la app](#convenciones-para-extender-la-app)
+22. [Solución de problemas](#solución-de-problemas)
+23. [Créditos y licencia](#créditos-y-licencia)
 
 ---
 
@@ -73,13 +74,13 @@ pestaña: la barra inferior se mantiene en cinco accesos por rol.
 
 | Capa | Tecnología |
 |---|---|
-| Framework | Expo `~58.0.26` (managed workflow) |
+| Framework | Expo `~58.1.0` (managed workflow) |
 | UI | React Native `0.88.1`, React `19.3.0`, `react-native-web` para demo en navegador |
 | Navegación | React Navigation 7 (`native-stack` para sesión + tab bar propia por rol) |
 | Red | `fetch` nativo envuelto en un cliente único con JWT, timeouts y errores normalizados |
 | Tiempo real | `@stomp/stompjs` + `text-encoding` sobre WebSocket nativo (`/ws`) |
 | Persistencia | `@react-native-async-storage/async-storage` 2.2.0 |
-| Nativas | `expo-image-picker`, `expo-document-picker`, `expo-file-system`, `expo-notifications`, `@react-native-community/datetimepicker` |
+| Nativas | `expo-image-picker`, `expo-document-picker`, `expo-file-system`, `expo-notifications`, `expo-location`, `react-native-maps`, `@react-native-community/datetimepicker` |
 | Backend | Spring Boot · PostgreSQL · JWT (24 h) · Flyway |
 
 ## Requisitos
@@ -231,7 +232,9 @@ src/
                     Overlay, ErrorCard, EmptyState, BimestrePicker,
                     SemaforoBadge, RoleNotice, SectionTitle…)
     domain/         Compartidos con reglas de presentación (ComunicadosPanel,
-                    NotificacionesPanel, PhoneEditor, RecordatoriosCard)
+                    NotificacionesPanel, PhoneEditor, RecordatoriosCard,
+                    ColegioMapa native/web)
+  config/         colegio.js: nombre, dirección, coordenadas y URL de ruta
   hooks/          useApi (estado de petición) y useRecordatorios (programa
                   avisos locales desde el horario del rol)
   navigation/     RootNavigator: stack de sesión + pantalla por rol
@@ -245,7 +248,8 @@ src/
                   recordatorios (notificaciones locales) y notificacionRuta
                   (deep link al tocar una notificación)
   state/          AuthContext: useReducer + restauración de sesión
-  utils/          format (fechas, notas, semáforo, porcentajes) y horario
+  utils/          format (fechas, notas, semáforo, porcentajes), horario y
+                  geo (distancia haversine y formato de distancia)
   theme.js        colores, radios y sombras de la identidad visual
 App.js            SafeAreaProvider + AuthProvider + RootNavigator
 index.js          registerRootComponent
@@ -315,6 +319,7 @@ Se aplica en **Inicio** (promedio del estudiante y del hijo) y en **Notas**
 | **Cámara y galería** | `expo-image-picker` | Solo imágenes, edición y compresión `0.7`; se valida **máx. 5 MB** antes de subir |
 | **Selector de PDF** | `expo-document-picker` | Sustento en PDF (máx. 5 MB), copiado a caché para poder subirlo |
 | **Notificaciones locales** | `expo-notifications` | Canal Android `recordatorios`, programación semanal y notificación de prueba |
+| **Ubicación y mapa** | `expo-location` + `react-native-maps` | Mini mapa del colegio en el login, ruta a Google Maps y distancia calculada al tocar |
 | **Selector de fecha** | `@react-native-community/datetimepicker` | Nativo en **Justificar** (apoderado) y en **Asistencia** (docente) |
 | **Almacenamiento local** | `AsyncStorage` | Sesión, token push y preferencia de recordatorios |
 
@@ -322,10 +327,40 @@ Permisos declarados en `app.json` con textos en español:
 
 - `expo-image-picker`: cámara y fotos (`microphonePermission: false`).
 - `expo-notifications`: color morado y canal Android `default`.
+- `expo-location`: ubicación en primer plano
+  (`isAndroidBackgroundLocationEnabled: false`).
 - `datetimepicker` y `expo-status-bar`.
 
-Si el usuario niega un permiso, la app **no se rompe**: muestra el motivo y
-ofrece continuar sin cámara, sin galería o sin recordatorios.
+**Los permisos se piden en contexto, nunca al iniciar sesión:**
+
+- **Notificaciones**: solo al activar el interruptor de **Recordatorios** en
+  Perfil (o al pulsar "Probar notificación"). Al arrancar y al entrar a un rol
+  no se muestra ningún diálogo.
+- **Cámara**: solo al tocar "Cámara" en el sustento de una justificación.
+- **Galería**: usa el selector del sistema, sin permiso propio adicional.
+- **Ubicación**: solo al tocar "Ver mi distancia" en la tarjeta del colegio.
+
+Si el usuario niega un permiso, la app **no se rompe** y **no lo saca a
+Ajustes**: muestra el motivo dentro de la pantalla y, solo si el permiso quedó
+bloqueado (`canAskAgain: false`), ofrece el botón "Abrir ajustes" para que el
+usuario decida.
+
+### Mapa del colegio en el login
+
+La tarjeta **"Encuéntranos aquí"** aparece debajo del formulario de acceso:
+
+- **Mini mapa** con el pin del colegio, no interactivo para no competir con el
+  scroll del login.
+- **Cómo llegar**: abre Google Maps con la ruta al colegio.
+- **Ver mi distancia**: pide ubicación en ese momento, calcula la distancia en
+  línea recta (haversine) y la muestra como "Estás a X m / X km".
+- En **web** no se usa `react-native-maps` (no soporta esa plataforma): se
+  muestra un acceso directo a Google Maps y la distancia con la geolocalización
+  del navegador.
+
+Datos y coordenadas en `src/config/colegio.js`; la lógica de distancia en
+`src/utils/geo.js`. Si el pin debe moverse, solo se editan `latitud` y
+`longitud`.
 
 ## Notificaciones
 
@@ -367,6 +402,11 @@ Se activan en **Perfil → Recordatorios locales**:
 - **Docente**: aviso antes de cada clase y recordatorio de **asistencia pendiente
   a las 06:45** en los días con horario.
 
+El permiso del sistema **no se pide al arrancar**: se solicita únicamente cuando
+el usuario enciende el interruptor de Recordatorios (o pulsa "Probar
+notificación"). Si ya estaba concedido, el registro del token push ocurre en
+silencio.
+
 Detalles: se cancelan y reprograman al cambiar horario o de hijo, se guardan en
 AsyncStorage (`@educa360:recordatorios`) y llevan
 `data = { origen, tipo: 'RECORDATORIO', ruta }` para abrir Horario o Asistencia.
@@ -374,13 +414,13 @@ AsyncStorage (`@educa360:recordatorios`) y llevan
 ### 4. Push remoto (opcional, requiere build)
 
 El código está listo: la app registra el token Expo en
-`POST /notificaciones/dispositivos` al iniciar sesión y lo elimina al salir. Para
-que **lleguen notificaciones con la app cerrada** hacen falta tres cosas:
+`POST /notificaciones/dispositivos` **solo si el permiso ya está concedido**
+(nunca abre el diálogo por su cuenta) y lo elimina al salir. Para que **lleguen
+notificaciones con la app cerrada** hacen falta tres cosas:
 
 1. `expo.extra.eas.projectId` en `app.json` (o `eas init`).
-2. Un **development build**: `npx expo run:android` o
-   `eas build --profile development`. Expo Go en Android (SDK 53+) ya no admite
-   push remoto.
+2. Un **development build**: `npx expo run:android` o un perfil de EAS con
+   `expo-dev-client`. Expo Go en Android (SDK 53+) ya no admite push remoto.
 3. En el backend, `APP_PUSH_ENABLED=true` (+ credenciales de Expo si aplica) y
    reiniciar el contenedor.
 
@@ -535,49 +575,132 @@ no automatiza el alta múltiple. Solo se editan o eliminan los avisos propios.
 - **Formato del sustento**: se aceptan JPG, PNG o PDF hasta 5 MB. La app valida
   extensión y tamaño antes de enviar, y el backend vuelve a validar MIME y
   extensión.
+- **Mapa en builds nativos**: en Expo Go el mini mapa usa la clave de Expo. Un
+  APK/AAB de Android necesita una **API key de Google Maps** configurada en
+  `app.json`; sin ella el mapa se ve vacío, aunque "Cómo llegar" y la distancia
+  siguen funcionando. En web se usa el enlace a Google Maps, no
+  `react-native-maps`.
 
 ## Pruebas y validaciones
 
 | Validación | Resultado |
 |---|---|
-| `npx expo-doctor` | 20/20 checks |
-| `npx expo export --platform android` | Bundle generado sin errores |
+| `npx expo-doctor` | 20/20 checks, sin avisos de versiones |
+| `npx expo export --platform android` | Bundle generado sin errores (1177 módulos) |
 | `npx expo export --platform web` | Bundle generado sin errores |
 | Imports y exports de componentes | Verificados (sin rutas inexistentes) |
 | Estilos por rol | Hojas `styles.js` consistentes y sin claves duplicadas |
-| STOMP y polyfill | Bundle Android correcto tras integrarlos; `expo-doctor` 20/20 |
+| STOMP y polyfill | Bundle Android correcto tras integrarlos |
+| Mapa y GPS | Mini mapa, ruta y distancia verificados en bundle Android y web |
+| Permisos contextuales | Sin diálogos al iniciar sesión; se piden solo al usar la función |
 | Handshake STOMP en dispositivo | Pendiente: requiere backend en marcha e IP LAN |
 | Prueba funcional | Login y endpoints de los 3 roles contra el backend |
 
 Para repetirlas:
 
 ```bash
+npx expo install --fix     # alinea versiones con el SDK
 npx expo-doctor
 npx expo export --platform android
-npx expo start           # prueba manual en Expo Go o navegador
+npx expo export --platform web
+npx expo start             # prueba manual en Expo Go o navegador
 ```
+
+> `npx expo lint` genera la configuración de ESLint si no existe y hoy reporta
+> avisos del React Compiler en patrones preexistentes (`setState` dentro de
+> `useEffect`). No afectan la ejecución ni el bundle; quedan fuera del alcance de
+> esta entrega.
+
+## Publicación y builds con EAS
+
+La app está lista para compilarse con **EAS Build**. Los identificadores ya están
+definidos en `app.json`:
+
+| Campo | Valor |
+|---|---|
+| Nombre | Educa360 |
+| Slug | educa360-app |
+| Android package | `pe.edu.educa360` |
+| iOS bundleIdentifier | `pe.edu.educa360` |
+| Scheme (deep link) | `educa360` |
+
+`eas.json` define dos perfiles:
+
+| Perfil | Salida | Uso |
+|---|---|---|
+| `preview` | APK (`distribution: internal`) | Instalar en el celular para la demo |
+| `production` | AAB (`app-bundle`) con `autoIncrement` | Publicación en Play Store |
+
+### Primer build
+
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest init          # crea el projectId en app.json
+npx eas-cli@latest build --profile preview --platform android
+```
+
+`eas init` agrega `expo.extra.eas.projectId`, necesario también para el push
+remoto. El APK de `preview` se descarga desde el enlace que devuelve EAS y se
+instala con "Instalar desde origen desconocido".
+
+### Variable de API en el build
+
+`EXPO_PUBLIC_API_URL` debe existir durante la compilación: el `.env` local no se
+sube al build. Definirla en EAS antes de compilar:
+
+```bash
+npx eas-cli@latest env:create --name EXPO_PUBLIC_API_URL \
+  --value "http://<IP-LAN>:8080/api/v1" --environment preview
+```
+
+> El backend debe ser accesible desde la red del celular. Para una demo fuera de
+> la red local, publica la API con HTTPS o usa un túnel.
+
+### Google Maps en Android
+
+En Expo Go el mapa funciona con la clave de Expo. Para un **APK/AAB** hay que
+registrar una API key de Google Maps (Maps SDK for Android) y declararla en
+`app.json`:
+
+```json
+[
+  "react-native-maps",
+  { "androidGoogleMapsApiKey": "<TU_API_KEY>" }
+]
+```
+
+Sin esa clave el mapa se ve vacío en el build, pero "Cómo llegar" y la distancia
+siguen funcionando. La clave no se versiona: se configura como secreto del
+proyecto de EAS o variable de entorno.
+
+### Notificaciones push
+
+Con `projectId` creado y un development build, el token se registra en el
+backend. Falta `APP_PUSH_ENABLED=true` en el backend y las credenciales de Expo.
+Los recordatorios locales y el STOMP funcionan sin este paso.
 
 ## Rúbrica del proyecto final
 
 | Criterio | Peso | Cómo se cumple | Evidencia |
 |---|---:|---|---|
-| **Arquitectura y estructura** | 15 % | Carpeta por rol con `page.jsx`, `data.jsx`, `styles.js` y `views/`; componentes `ui`/`domain`, hooks, servicios, contexto y navegación; `.env` y repositorio en GitHub | `src/pages/*`, `src/navigation/`, `src/hooks/`, `src/services/`, `.env.example` |
+| **Arquitectura y estructura** | 20 % | Carpeta por rol con `page.jsx`, `data.jsx`, `styles.js` y `views/`; componentes `ui`/`domain`, hooks, servicios, contexto, navegación y configuración; `.env` y repositorio en GitHub | `src/pages/*`, `src/navigation/`, `src/hooks/`, `src/services/`, `src/config/`, `.env.example` |
 | **Integración REST / JWT** | 20 % | Cliente `fetch` único con JWT, timeout, cierre global ante 401, errores por código, multipart y endpoints por rol | `src/api/client.js`, `src/api/*.js`, `src/state/AuthContext.js` |
-| **Funcionalidades nativas** | 25 % | Cámara/galería con validación de 5 MB, notificaciones locales, selector de fecha nativo y AsyncStorage; permisos en español | `src/pages/apoderado/adjunto.js`, `src/services/recordatorios.js`, `src/services/push.js`, `app.json` |
-| **UI/UX** | 25 % | Identidad morado/ámbar, tab bar con gradiente, cabeceras seguras, estados de carga/error/vacío, semáforo, filtros horizontales contenidos y diseño responsive | `src/theme.js`, `src/components/`, `src/pages/*/views/` |
-| **Innovación y valor agregado** | 10 % | Semáforo, justificación fotográfica, avisos express, recordatorios calculados desde el horario, seguimiento multi-hijo y notificaciones STOMP en tiempo real | Inicio/Notas, Justificar, Avisos, Perfil, `src/services/realtime.js` |
-| **Documentación y video** | 5 % | Este README (arquitectura, endpoints, reglas, permisos, pruebas y guion) más la demo de 3–5 min | `README.md` |
+| **Funcionalidades nativas** | 20 % | Cámara/galería con validación de 5 MB, notificaciones locales, GPS con mapa del colegio, selector de fecha nativo y AsyncStorage; permisos contextuales en español | `src/pages/apoderado/adjunto.js`, `src/services/recordatorios.js`, `src/components/domain/ColegioMapa.*`, `app.json` |
+| **UI/UX** | 20 % | Identidad morado/ámbar, tab bar con gradiente, cabeceras seguras, estados de carga/error/vacío, semáforo, tarjeta del colegio en el login y diseño responsive | `src/theme.js`, `src/components/`, `src/pages/Login.js`, `src/pages/*/views/` |
+| **Innovación y valor agregado** | 10 % | Semáforo, justificación fotográfica, avisos express, recordatorios calculados desde el horario, seguimiento multi-hijo, mapa con distancia y notificaciones STOMP en tiempo real | Inicio/Notas, Justificar, Avisos, Perfil, `src/services/realtime.js` |
+| **Documentación y video** | 10 % | Este README (arquitectura, endpoints, reglas, permisos, pruebas, EAS y guion) más la demo de 3–5 min | `README.md`, `eas.json` |
 
 ## Guion para el video demo
 
 | Tiempo | Qué mostrar |
 |---|---|
-| 0:00 – 0:25 | Login del **estudiante**: Inicio con clases del día y promedio con semáforo |
-| 0:25 – 1:05 | Horario, Notas (leyenda 🟢🟡🔴) y Asistencia con porcentaje |
-| 1:05 – 1:35 | **Perfil → Recordatorios locales**: activar y enviar la notificación de prueba |
-| 1:35 – 2:20 | **Apoderado**: cambiar de hijo, ver notas/asistencia y **justificar con cámara** |
-| 2:20 – 3:05 | **Docente**: Horario con filtro, pasar lista por bloque y publicar un aviso |
-| 3:05 – 3:45 | Arquitectura (carpetas por rol, `api`, `services`), `.env`, JWT/401, `[STOMP] Conectado` y errores |
+| 0:00 – 0:25 | **Login**: tarjeta "Encuéntranos aquí", mapa con el pin, "Cómo llegar" y "Ver mi distancia" |
+| 0:25 – 0:50 | Login del **estudiante**: Inicio con clases del día y promedio con semáforo |
+| 0:50 – 1:25 | Horario, Notas (leyenda 🟢🟡🔴) y Asistencia con porcentaje |
+| 1:25 – 1:55 | **Perfil → Recordatorios locales**: activar (permiso contextual) y notificación de prueba |
+| 1:55 – 2:35 | **Apoderado**: cambiar de hijo, notas/asistencia y **justificar con cámara o PDF** |
+| 2:35 – 3:10 | **Docente**: Horario con filtro, pasar lista por bloque y publicar un aviso |
+| 3:10 – 3:45 | Arquitectura (carpetas por rol, `api`, `services`, `config`), `eas.json`, JWT/401 y `[STOMP] Conectado` |
 | 3:45 – 4:10 | Cierre: nativas, semáforo, valor agregado y alcance web |
 
 ## Convenciones para extender la app
@@ -603,6 +726,8 @@ npx expo start           # prueba manual en Expo Go o navegador
 | Cambié la URL y sigue igual | Metro conserva el bundle anterior | `npx expo start -c` |
 | Vuelvo al login solo | Token vencido o 401 del backend | Es el comportamiento esperado; inicia sesión otra vez |
 | No llegan push al celular | Expo Go + sin `projectId` + push apagado | Ver [Notificaciones](#notificaciones); requiere development build |
+| El mapa se ve vacío en un APK/AAB | Falta la API key de Google Maps en el build | Configura `androidGoogleMapsApiKey` (ver [Publicación y builds](#publicación-y-builds-con-eas)) |
+| No aparece el diálogo de permisos | El permiso ya se respondió antes para Expo Go | Revísalo en los ajustes del sistema; el diálogo no se repite |
 | No aparece `[STOMP] Conectado` | `.env` con `localhost`, backend caído o `/ws` bloqueado | Usa la IP LAN, revisa `[STOMP] Error` y confirma que el backend responde en `http://<IP>:8080` |
 | Las horas se ven +5 h | Contenedor en UTC | `TZ=America/Lima` en el compose o corregir la zona en el backend |
 | Se perdieron los datos demo | Se ejecutó `docker compose down -v` | Vuelve a levantar: Flyway re-siembra la base |

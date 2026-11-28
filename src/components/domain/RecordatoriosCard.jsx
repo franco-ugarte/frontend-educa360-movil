@@ -18,6 +18,7 @@ import {
   estadoRecordatorios,
   sincronizarRecordatorios,
 } from '../../services/recordatorios';
+import { registrarPushToken } from '../../services/push';
 
 /**
  * Interruptor de recordatorios locales en Perfil (los tres roles).
@@ -38,6 +39,7 @@ export default function RecordatoriosCard({
     disponible: true,
     activo: false,
     permiso: true,
+    canAskAgain: true,
   });
   const [ocupado, setOcupado] = useState(false);
 
@@ -57,16 +59,25 @@ export default function RecordatoriosCard({
         const resultado = await activarRecordatorios();
         if (!resultado.ok) {
           await refrescar();
-          Alert.alert(
-            'Notificaciones bloqueadas',
-            'Para recibir recordatorios, permite las notificaciones de Educa360 en los ajustes del teléfono.',
-            [
-              { text: 'Ahora no', style: 'cancel' },
-              { text: 'Abrir ajustes', onPress: () => Linking.openSettings() },
-            ]
-          );
+          if (resultado.canAskAgain === false) {
+            Alert.alert(
+              'Notificaciones bloqueadas',
+              'El permiso quedó desactivado. Actívalo en los ajustes del teléfono para recibir recordatorios.',
+              [
+                { text: 'Ahora no', style: 'cancel' },
+                { text: 'Abrir ajustes', onPress: () => Linking.openSettings() },
+              ]
+            );
+          } else if (resultado.motivo === 'permiso') {
+            Alert.alert(
+              'Permiso no concedido',
+              'Puedes activarlo cuando quieras tocando el interruptor nuevamente.'
+            );
+          }
           return;
         }
+        // Ya hay permiso: registra el dispositivo para los avisos push.
+        registrarPushToken();
         await sincronizarRecordatorios({ rol, horario, cursos, nombre, seccion });
       } else {
         await desactivarRecordatorios();
@@ -82,8 +93,10 @@ export default function RecordatoriosCard({
     if (ok) return;
     await refrescar();
     Alert.alert(
-      'Notificaciones bloqueadas',
-      'Activa las notificaciones de Educa360 en los ajustes del sistema para probar los avisos.',
+      canAskAgain ? 'Permiso no concedido' : 'Notificaciones bloqueadas',
+      canAskAgain
+        ? 'Puedes intentarlo de nuevo cuando quieras desde este botón.'
+        : 'Activa las notificaciones de Educa360 en los ajustes del sistema para probar los avisos.',
       canAskAgain
         ? [{ text: 'Entendido' }]
         : [
@@ -101,7 +114,9 @@ export default function RecordatoriosCard({
         : 'Aviso 10 minutos antes de cada clase del horario.'
       : estado.permiso
         ? 'Actívalos para recibir avisos de clase y asistencia sin abrir la app.'
-        : 'Permiso denegado: actívalo en los ajustes del teléfono.';
+        : estado.canAskAgain
+          ? 'Permiso no concedido: toca el interruptor para activarlo.'
+          : 'Permiso bloqueado: actívalo en los ajustes del teléfono.';
 
   return (
     <View style={styles.card}>

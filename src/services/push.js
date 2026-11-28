@@ -62,8 +62,17 @@ function permisoConcedido(estado) {
   );
 }
 
-/** Estado del permiso y si todavía se le puede preguntar al usuario. */
-export async function permisoNotificaciones() {
+/** Estado del permiso, sin mostrar ningún diálogo del sistema. */
+export async function estadoPermisoNotificaciones() {
+  const actual = await Notifications.getPermissionsAsync();
+  return {
+    granted: permisoConcedido(actual),
+    canAskAgain: actual?.canAskAgain !== false,
+  };
+}
+
+/** Pide el permiso al sistema. Solo debe llamarse desde una acción del usuario. */
+export async function solicitarPermisoNotificaciones() {
   const actual = await Notifications.getPermissionsAsync();
   if (permisoConcedido(actual)) return { granted: true, canAskAgain: true };
   if (actual?.canAskAgain === false) return { granted: false, canAskAgain: false };
@@ -115,15 +124,21 @@ function plataforma() {
   return 'WEB';
 }
 
-/** Pide permisos, obtiene el token Expo y lo registra. Devuelve el token o null. */
-export async function registrarPushToken() {
+/**
+ * Obtiene el token Expo y lo registra, sin pedir permiso por su cuenta.
+ * Con `solicitar: true` (solo desde una acción del usuario) muestra el diálogo
+ * del sistema antes de continuar. Devuelve el token o null.
+ */
+export async function registrarPushToken({ solicitar = false } = {}) {
   try {
     if (!Device.isDevice) return null;
 
     // Orden obligatorio en Android: canal -> permiso -> token.
     await asegurarCanalesNotificaciones();
 
-    const permiso = await permisoNotificaciones();
+    const permiso = solicitar
+      ? await solicitarPermisoNotificaciones()
+      : await estadoPermisoNotificaciones();
     if (!permiso.granted) return null;
 
     const id = projectId();

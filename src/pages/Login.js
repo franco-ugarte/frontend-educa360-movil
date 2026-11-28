@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import CosmicButton from '../components/ui/CosmicButton';
 import ErrorCard from '../components/ui/ErrorCard';
+import ColegioMapa from '../components/domain/ColegioMapa';
 import { styles } from '../styles/Login.styles';
 import { useAuth } from '../state/AuthContext';
 
@@ -198,6 +199,8 @@ export default function Login() {
             <Text style={styles.roleChipText}>Docente</Text>
           </View>
         </View>
+
+        <ColegioMapa />
 
         <Text style={styles.webNote}>
           La gestión administrativa se realiza en la versión web.

@@ -4,8 +4,9 @@ import * as Notifications from 'expo-notifications';
 import { IosAuthorizationStatus } from 'expo-notifications';
 import {
   asegurarCanalesNotificaciones,
+  estadoPermisoNotificaciones,
   notificarLocal,
-  permisoNotificaciones,
+  solicitarPermisoNotificaciones,
 } from './push';
 import { DIAS_SEMANA } from '../utils/horario';
 import { hora } from '../utils/format';
@@ -58,11 +59,14 @@ function permisoConcedido(estado) {
 
 async function pedirPermiso() {
   await asegurarCanalesNotificaciones();
-  const { granted } = await permisoNotificaciones();
-  return granted;
+  return solicitarPermisoNotificaciones();
 }
 
-/** Primera vez: pide permiso. Después respeta la elección guardada. */
+/**
+ * Prepara los recordatorios sin pedir permiso: solo devuelve `true` si el
+ * usuario ya los activó y el permiso sigue concedido. El diálogo del sistema
+ * se muestra únicamente desde el interruptor de Perfil.
+ */
 let preparando = null;
 
 export function prepararRecordatorios() {
@@ -78,11 +82,9 @@ export function prepararRecordatorios() {
 async function _preparar() {
   try {
     const pref = await AsyncStorage.getItem(PREF);
-    if (pref === '0') return false;
-    if (pref === '1') return true;
-    const ok = await pedirPermiso();
-    await AsyncStorage.setItem(PREF, ok ? '1' : '0');
-    return ok;
+    if (pref !== '1') return false;
+    const { granted } = await estadoPermisoNotificaciones();
+    return granted;
   } catch {
     return false;
   }
@@ -90,26 +92,33 @@ async function _preparar() {
 
 /** Estado para el interruptor de Perfil. */
 export async function estadoRecordatorios() {
-  if (!nativo()) return { disponible: false, activo: false, permiso: false };
+  if (!nativo()) {
+    return { disponible: false, activo: false, permiso: false, canAskAgain: true };
+  }
   try {
     const pref = await AsyncStorage.getItem(PREF);
     const actual = await Notifications.getPermissionsAsync();
     const permiso = permisoConcedido(actual);
-    return { disponible: true, activo: pref === '1' && permiso, permiso };
+    return {
+      disponible: true,
+      activo: pref === '1' && permiso,
+      permiso,
+      canAskAgain: actual?.canAskAgain !== false,
+    };
   } catch {
-    return { disponible: true, activo: false, permiso: false };
+    return { disponible: true, activo: false, permiso: false, canAskAgain: true };
   }
 }
 
-/** Enciende: pide permiso y guarda la preferencia. */
+/** Enciende: pide permiso (acción explícita) y guarda la preferencia. */
 export async function activarRecordatorios() {
-  if (!nativo()) return { ok: false, motivo: 'plataforma' };
+  if (!nativo()) return { ok: false, motivo: 'plataforma', canAskAgain: true };
   try {
-    const ok = await pedirPermiso();
-    await AsyncStorage.setItem(PREF, ok ? '1' : '0');
-    return { ok, motivo: ok ? null : 'permiso' };
+    const { granted, canAskAgain } = await pedirPermiso();
+    await AsyncStorage.setItem(PREF, granted ? '1' : '0');
+    return { ok: granted, motivo: granted ? null : 'permiso', canAskAgain };
   } catch {
-    return { ok: false, motivo: 'error' };
+    return { ok: false, motivo: 'error', canAskAgain: true };
   }
 }
 
@@ -285,7 +294,7 @@ export async function enviarRecordatorioPrueba() {
   if (!nativo()) return { ok: false, canAskAgain: false };
   try {
     await asegurarCanalesNotificaciones();
-    const permiso = await permisoNotificaciones();
+    const permiso = await solicitarPermisoNotificaciones();
     if (!permiso.granted) return { ok: false, canAskAgain: permiso.canAskAgain };
     await notificarLocal({
       title: 'Notificación local de prueba',
