@@ -111,7 +111,8 @@ export default function Login() {
               onFocus={() => setFocus('email')}
               onBlur={() => {
                 setFocus(null);
-                validateEmail(email);
+                // Valida al salir del campo, sin esperar al envío.
+                setErrors((prev) => ({ ...prev, email: validateEmail(email) }));
               }}
               autoCapitalize="none"
               autoCorrect={false}

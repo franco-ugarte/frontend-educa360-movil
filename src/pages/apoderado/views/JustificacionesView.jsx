@@ -74,11 +74,13 @@ export default function JustificacionesView({ prefill, onConsumePrefill }) {
   const initialized = useRef(false);
 
   // Con historial el formulario arranca cerrado; sin historial, abierto.
+  // Si llega un prefill desde Asistencia, se abre para no perder la fecha
+  // ni el bloque que el apoderado acaba de tocar.
   useEffect(() => {
     if (initialized.current || !childLoaded) return;
     initialized.current = true;
-    setFormOpen(tickets.length === 0);
-  }, [childLoaded, tickets.length]);
+    setFormOpen(Boolean(prefill) || tickets.length === 0);
+  }, [childLoaded, tickets.length, prefill]);
 
   useEffect(() => {
     if (!notice) return undefined;

@@ -50,13 +50,17 @@ export function destinoNotificacion(data, rol) {
   const tipo = data.tipo ? String(data.tipo).toUpperCase() : null;
 
   if (tipo === 'RECORDATORIO') {
-    const permitidas = {
-      ESTUDIANTE: ['horario'],
-      APODERADO: ['horario'],
-      DOCENTE: ['horario', 'asistencia'],
+    // En el apoderado el horario es un overlay, no una pestaña del tab bar.
+    const destinos = {
+      ESTUDIANTE: { horario: { tab: 'horario' } },
+      APODERADO: { horario: { overlay: 'horario' } },
+      DOCENTE: {
+        horario: { tab: 'horario' },
+        asistencia: { tab: 'asistencia' },
+      },
     };
     const ruta = String(data.ruta || '');
-    return (permitidas[rol] || []).includes(ruta) ? { tab: ruta } : null;
+    return destinos[rol]?.[ruta] || null;
   }
 
   const referenciaId = data.referenciaId;

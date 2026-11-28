@@ -84,13 +84,18 @@ export function StudentDataProvider({ children }) {
 
     if (!mounted.current) return;
 
-    if ([cur, cal, asi, com, cnt, hor].some(isFatal)) {
-      const fatal = [cur, cal, asi, com, cnt, hor].find(isFatal);
+    if ([mat, cur, cal, asi, com, cnt, hor].some(isFatal)) {
+      const fatal = [mat, cur, cal, asi, com, cnt, hor].find(isFatal);
       setError(fatal.error);
     }
 
-    if (mat.ok) setMatricula(mat.value);
-    else setMatricula(null);
+    if (mat.ok) {
+      setMatricula(mat.value);
+    } else if (!isFatal(mat)) {
+      // Un 404 significa "aún sin matrícula"; un fallo de red o del servidor
+      // se muestra como error y conserva la última matrícula válida.
+      setMatricula(null);
+    }
 
     if (cur.ok) setCursos(cur.value || []);
     if (hor.ok) {
@@ -106,7 +111,9 @@ export function StudentDataProvider({ children }) {
     if (bim.ok) {
       const anioId = mat.ok ? mat.value?.anioId : null;
       const list = bim.value || [];
-      setBimestres(anioId ? list.filter((b) => b.anioId === anioId) : []);
+      // Con la matrícula caída por un error se conservan los bimestres previos.
+      if (anioId) setBimestres(list.filter((b) => b.anioId === anioId));
+      else if (mat.ok) setBimestres([]);
     }
 
     setLoading(false);

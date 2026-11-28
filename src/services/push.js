@@ -177,6 +177,20 @@ export async function eliminarPushToken() {
   }
 }
 
+/**
+ * Olvida el token en este dispositivo sin llamar al backend.
+ * Se usa cuando la sesión ya venció: cualquier petición autenticada
+ * volvería a responder 401 y repetiría el cierre de sesión.
+ */
+export async function olvidarPushToken() {
+  tokenRegistrado = null;
+  try {
+    await AsyncStorage.removeItem(K_PUSH_TOKEN);
+  } catch {
+    // Sin almacenamiento disponible no queda nada más que limpiar.
+  }
+}
+
 /** Avisa cuando llega una notificación con la app abierta. */
 export function alRecibirPush(callback) {
   return Notifications.addNotificationReceivedListener(callback);
@@ -197,7 +211,17 @@ export async function consumirPushInicial() {
   if (inicialConsumida) return null;
   inicialConsumida = true;
   try {
-    return await Notifications.getLastNotificationResponseAsync();
+    const respuesta = await Notifications.getLastNotificationResponseAsync();
+    // Se borra la respuesta ya atendida: si no, cada arranque en frío
+    // volvería a abrir la misma sección del último push tocado.
+    if (respuesta) {
+      if (typeof Notifications.clearLastNotificationResponse === 'function') {
+        Notifications.clearLastNotificationResponse();
+      } else {
+        await Notifications.clearLastNotificationResponseAsync();
+      }
+    }
+    return respuesta;
   } catch {
     return null;
   }

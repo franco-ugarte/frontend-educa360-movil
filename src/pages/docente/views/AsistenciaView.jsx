@@ -124,7 +124,19 @@ export default function AsistenciaView({ prefill, onConsumePrefill }) {
     [horariosDelCurso, bloqueId]
   );
 
+  // Firma estable de los bimestres: cambia solo si de verdad cambian los datos
+  // (por ejemplo, al abrirse un bimestre), no cuando un refresco devuelve un
+  // array nuevo con la misma información.
+  const bimestresKey = useMemo(
+    () =>
+      cursoBimestres
+        .map((b) => `${b.id}:${b.estado}:${b.fechaInicio}:${b.fechaFin}`)
+        .join('|'),
+    [cursoBimestres]
+  );
+
   // Fecha inicial: el día más reciente del bloque dentro de un bimestre abierto.
+  // No se recalcula con cada refresco para no perder la fecha ya elegida.
   useEffect(() => {
     if (!bloque) {
       setFecha(null);
@@ -133,7 +145,7 @@ export default function AsistenciaView({ prefill, onConsumePrefill }) {
     setFecha(fechaSugeridaParaBloque(bloque, cursoBimestres));
     setShowPicker(false);
     setPickerNotice(null);
-  }, [bloque?.id, cursoBimestres]);
+  }, [bloque?.id, bimestresKey]);
 
   const apiFecha = useMemo(() => (fecha ? toApiDate(fecha) : null), [fecha]);
 

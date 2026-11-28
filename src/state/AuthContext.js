@@ -1,4 +1,11 @@
-import React, { createContext, useContext, useEffect, useMemo, useReducer } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+} from 'react';
 import PropTypes from 'prop-types';
 import { getToken, getStoredUser, saveSession, clearSession } from '../api/token';
 import { login as apiLogin, me as apiMe, actualizarTelefonos as apiTelefonos } from '../api/auth';
@@ -7,6 +14,7 @@ import { onUnauthorized } from '../api/sessionEvents';
 import {
   configurarPush,
   eliminarPushToken,
+  olvidarPushToken,
   registrarPushToken,
 } from '../services/push';
 import {
@@ -91,13 +99,24 @@ export function AuthProvider({ children }) {
   }, []);
 
   // Cualquier 401 con token vivo cierra la sesión y devuelve al login.
+  const cerrandoSesion = useRef(false);
   useEffect(
     () =>
       onUnauthorized(async () => {
-        desconectarRealtime();
-        await eliminarPushToken();
-        await clearSession();
-        dispatch({ type: 'LOGOUT' });
+        if (cerrandoSesion.current) return;
+        cerrandoSesion.current = true;
+        try {
+          desconectarRealtime();
+          // Primero se invalida la sesión para que ninguna petición en vuelo
+          // vuelva a disparar este handler con el mismo token.
+          await clearSession();
+          dispatch({ type: 'LOGOUT' });
+          // Solo se borra el token local: el backend ya rechazó las
+          // credenciales y una llamada autenticada repetiría el 401.
+          await olvidarPushToken();
+        } finally {
+          cerrandoSesion.current = false;
+        }
       }),
     []
   );
