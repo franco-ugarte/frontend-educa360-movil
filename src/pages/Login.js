@@ -21,6 +21,19 @@ import { useAuth } from '../state/AuthContext';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// Cuentas demo para entrar rápido a cada panel. Quitar antes de publicar.
+const CUENTAS_DEMO = {
+  estudiante: { email: 'alma@educa360.pe', password: 'Alumno1234' },
+  apoderado: { email: 'lucia@educa360.pe', password: 'Familia1234' },
+  docente: { email: 'dana@educa360.pe', password: 'Docente1234' },
+};
+
+const ROLES_DEMO = [
+  { id: 'estudiante', label: 'Estudiante', icon: 'school-outline' },
+  { id: 'apoderado', label: 'Apoderado', icon: 'people-outline' },
+  { id: 'docente', label: 'Docente', icon: 'easel-outline' },
+];
+
 export default function Login() {
   const { signIn } = useAuth();
   const insets = useSafeAreaInsets();
@@ -31,11 +44,23 @@ export default function Login() {
   const [submitError, setSubmitError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [focus, setFocus] = useState(null);
+  const [demoActivo, setDemoActivo] = useState(null);
 
   const validateEmail = (value) => {
     if (!value.trim()) return 'Ingresa tu correo institucional.';
     if (!EMAIL_RE.test(value.trim())) return 'El correo no tiene un formato válido.';
     return null;
+  };
+
+  // Rellena correo y contraseña de la cuenta demo del rol tocado.
+  const usarCuentaDemo = (rol) => {
+    const cuenta = CUENTAS_DEMO[rol];
+    if (!cuenta) return;
+    setEmail(cuenta.email);
+    setPassword(cuenta.password);
+    setErrors({});
+    setSubmitError(null);
+    setDemoActivo(rol);
   };
 
   // useState + backend real: POST /api/v1/auth/login, sesión en AsyncStorage.
@@ -187,19 +212,39 @@ export default function Login() {
         </View>
 
         <View style={styles.roleRow}>
-          <View style={styles.roleChip}>
-            <Ionicons name="school-outline" size={13} color="#5F348F" />
-            <Text style={styles.roleChipText}>Estudiante</Text>
-          </View>
-          <View style={styles.roleChip}>
-            <Ionicons name="people-outline" size={13} color="#5F348F" />
-            <Text style={styles.roleChipText}>Apoderado</Text>
-          </View>
-          <View style={styles.roleChip}>
-            <Ionicons name="easel-outline" size={13} color="#5F348F" />
-            <Text style={styles.roleChipText}>Docente</Text>
-          </View>
+          {ROLES_DEMO.map((rol) => {
+            const activo = demoActivo === rol.id;
+            return (
+              <TouchableOpacity
+                key={rol.id}
+                style={[styles.roleChip, activo && styles.roleChipActive]}
+                activeOpacity={0.85}
+                onPress={() => usarCuentaDemo(rol.id)}
+                accessibilityRole="button"
+                accessibilityLabel={`Usar cuenta demo de ${rol.label}`}
+              >
+                <Ionicons
+                  name={rol.icon}
+                  size={13}
+                  color={activo ? '#FFFFFF' : '#5F348F'}
+                />
+                <Text
+                  style={[
+                    styles.roleChipText,
+                    activo && styles.roleChipTextActive,
+                  ]}
+                >
+                  {rol.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
+        {demoActivo ? (
+          <Text style={styles.demoHint}>
+            Cuenta demo cargada. Pulsa “Ingresar a la plataforma”.
+          </Text>
+        ) : null}
 
         <ColegioMapa />
 

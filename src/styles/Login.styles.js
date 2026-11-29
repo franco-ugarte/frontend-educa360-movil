@@ -145,6 +145,20 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#5F348F',
   },
+  roleChipActive: {
+    backgroundColor: '#5F348F',
+    borderColor: '#5F348F',
+  },
+  roleChipTextActive: {
+    color: '#FFFFFF',
+  },
+  demoHint: {
+    textAlign: 'center',
+    color: '#64748B',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 8,
+  },
   webNote: {
     textAlign: 'center',
     color: '#94A3B8',

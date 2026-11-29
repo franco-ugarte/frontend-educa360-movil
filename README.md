@@ -74,7 +74,7 @@ pestaña: la barra inferior se mantiene en cinco accesos por rol.
 
 | Capa | Tecnología |
 |---|---|
-| Framework | Expo `~58.1.0` (managed workflow) |
+| Framework | Expo `~58.1.0` (Continuous Native Generation, sin `ios/` ni `android/`) |
 | UI | React Native `0.88.1`, React `19.3.0`, `react-native-web` para demo en navegador |
 | Navegación | React Navigation 7 (`native-stack` para sesión + tab bar propia por rol) |
 | Red | `fetch` nativo envuelto en un cliente único con JWT, timeouts y errores normalizados |
@@ -85,7 +85,7 @@ pestaña: la barra inferior se mantiene en cinco accesos por rol.
 
 ## Requisitos
 
-- **Node 18+** y npm.
+- **Node 22.13+** y npm (requerido por Expo SDK 58).
 - **Expo Go** en el celular (Android/iOS) o un emulador.
 - **Backend** en `http://<IP>:8080`. Se levanta con Docker Compose desde
   `educa360-web-backend` (API + PostgreSQL).
@@ -108,7 +108,11 @@ un PostgreSQL nativo, cambia `POSTGRES_PORT` en el `.env`, por ejemplo `5434`).
 
 El `.env` del backend debe definir `APP_JWT_SECRET` (mínimo 32 bytes): el
 contenedor no arranca sin él. Flyway crea el esquema y carga los datos demo
-(`classpath:db/migration` + `classpath:db/seed`) en el primer arranque.
+(`classpath:db/migration` + `classpath:db/seed`) en el primer arranque. Si la
+base local ya tenía aplicada la migración `V2__datos_demo.sql` antes de la
+ampliación del seed, Flyway puede avisar de *checksum mismatch*: usa
+`FLYWAY_LOCATIONS=classpath:db/migration`, `flyway repair` o
+`docker compose down -v` para volver a sembrar.
 
 > `docker compose down` conserva los datos. `docker compose down -v` **borra el
 > volumen** y vuelve a sembrar la base en el siguiente arranque.
@@ -163,17 +167,20 @@ Solo hay una variable pública; se inyecta en el bundle en tiempo de compilació
 
 Creadas por el seed del backend:
 
-| Rol | Email | Contraseña |
-|---|---|---|
-| Estudiante | `alma@educa360.pe` | `Alumno1234` |
-| Apoderado | `lucia@educa360.pe` | `Familia1234` |
-| Docente | `dana@educa360.pe` | `Docente1234` |
-| Admin | `admin@educa360.pe` | `Admin12345` |
-| Secretaría | `sofia@educa360.pe` | `Secreta1234` |
+| Rol | Email | Contraseña | Contexto |
+|---|---|---|---|
+| Estudiante | `alma@educa360.pe` | `Alumno1234` | 3°A, notas para el semáforo |
+| Estudiante | `diego.ramirez@educa360.pe` | `Alumno1234` | 3°B, hijo de Roberto |
+| Apoderado | `lucia@educa360.pe` | `Familia1234` | Un hijo: Alma |
+| Apoderado | `roberto.ramirez@educa360.pe` | `Familia1234` | Dos hijos: Diego y Valeria |
+| Docente | `dana@educa360.pe` | `Docente1234` | Matemática en varias secciones |
+| Admin | `admin@educa360.pe` | `Admin12345` | Aviso de uso web |
+| Secretaría | `sofia@educa360.pe` | `Secreta1234` | Aviso de uso web |
 
-Admin y Secretaría solo ven el aviso de uso web. Los datos demo incluyen
-sección, cursos, horario, notas, asistencias y comunicados para probar los tres
-roles sin configurar nada.
+Las contraseñas se comparten por rol y están hasheadas con BCrypt en el seed;
+la lista completa está en `docs/CREDENCIALES.md` del backend. Admin y Secretaría
+solo ven el aviso de uso web. Los datos demo incluyen sección, cursos, horario,
+notas, asistencias y comunicados para probar los tres roles sin configurar nada.
 
 ## Funcionalidades por rol
 
@@ -341,9 +348,11 @@ Permisos declarados en `app.json` con textos en español:
 - **Ubicación**: solo al tocar "Ver mi distancia" en la tarjeta del colegio.
 
 Si el usuario niega un permiso, la app **no se rompe** y **no lo saca a
-Ajustes**: muestra el motivo dentro de la pantalla y, solo si el permiso quedó
-bloqueado (`canAskAgain: false`), ofrece el botón "Abrir ajustes" para que el
-usuario decida.
+Ajustes**: muestra el motivo dentro de la pantalla. El botón **"Abrir ajustes"**
+aparece solo en **Recordatorios** cuando el permiso de notificaciones quedó
+bloqueado (`canAskAgain: false`). Para cámara y ubicación el mensaje indica cómo
+activar el permiso en los ajustes del teléfono, pero no abre Ajustes por su
+cuenta.
 
 ### Mapa del colegio en el login
 
@@ -554,6 +563,13 @@ no automatiza el alta múltiple. Solo se editan o eliminan los avisos propios.
 
 **Fuera de alcance (por diseño)**
 
+- **Alta de cuentas**: no hay registro desde la app; las cuentas las gestiona la
+  institución y el móvil solo permite iniciar sesión.
+- **Chat o mensajería bidireccional**: los avisos son unidireccionales. El
+  contador se actualiza por STOMP, push, consulta cada 60 s y al volver a primer
+  plano.
+- **Publicación en tiendas**: no se contempla Google Play Store ni Apple App
+  Store durante el ciclo académico; los builds de EAS son internos o de demo.
 - **Admin y Secretaría** en el móvil: solo aviso de uso web.
 - **Calendario / días no lectivos**: el backend no modela feriados; la app no
   promete bloquear asistencia por esa razón.
@@ -562,16 +578,16 @@ no automatiza el alta múltiple. Solo se editan o eliminan los avisos propios.
 
 **Limitaciones conocidas**
 
-- **Push remoto**: no configurado en esta entrega (`projectId` + dev build +
-  `APP_PUSH_ENABLED`). La bandeja, el STOMP, el polling y los recordatorios
-  locales sí funcionan en Expo Go.
+- **Push remoto**: opcional; requiere `extra.eas.projectId`, development build y
+  `APP_PUSH_ENABLED=true` en el backend. La bandeja, el STOMP, el polling y los
+  recordatorios locales sí funcionan en Expo Go.
 - **Tiempo real**: implementado con STOMP sobre `/ws`. Requiere backend
   accesible en la IP LAN (no `localhost` en dispositivo físico). El broker del
   backend es en memoria: con varias instancias haría falta Redis u otro broker.
-- **Zona horaria**: el backend envía `LocalDateTime` sin offset. Si el
-  contenedor corre en UTC, la hora de la bandeja se muestra en UTC (5 h de
-  diferencia en Perú). Se corrige con `TZ=America/Lima` en el compose o
-  migrando a `timestamptz`.
+- **Zona horaria**: el backend fija `America/Lima` en código (`ZonaHoraria.APP`)
+  y envía `LocalDateTime` sin offset en hora de Perú. El móvil muestra esos
+  valores tal cual, sin convertirlos a UTC ni agregarles `Z`. Para calcular
+  “hoy” usa los componentes locales del dispositivo, no `toISOString()`.
 - **Formato del sustento**: se aceptan JPG, PNG o PDF hasta 5 MB. La app valida
   extensión y tamaño antes de enviar, y el backend vuelve a validar MIME y
   extensión.
@@ -629,7 +645,7 @@ definidos en `app.json`:
 | Perfil | Salida | Uso |
 |---|---|---|
 | `preview` | APK (`distribution: internal`) | Instalar en el celular para la demo |
-| `production` | AAB (`app-bundle`) con `autoIncrement` | Publicación en Play Store |
+| `production` | AAB (`app-bundle`) con `autoIncrement` | AAB para publicación futura (no se publica durante el ciclo académico) |
 
 ### Primer build
 
@@ -650,7 +666,7 @@ sube al build. Definirla en EAS antes de compilar:
 
 ```bash
 npx eas-cli@latest env:create --name EXPO_PUBLIC_API_URL \
-  --value "http://<IP-LAN>:8080/api/v1" --environment preview
+  --value "http://<IP-LAN>:8080" --environment preview
 ```
 
 > El backend debe ser accesible desde la red del celular. Para una demo fuera de
@@ -729,8 +745,9 @@ Los recordatorios locales y el STOMP funcionan sin este paso.
 | El mapa se ve vacío en un APK/AAB | Falta la API key de Google Maps en el build | Configura `androidGoogleMapsApiKey` (ver [Publicación y builds](#publicación-y-builds-con-eas)) |
 | No aparece el diálogo de permisos | El permiso ya se respondió antes para Expo Go | Revísalo en los ajustes del sistema; el diálogo no se repite |
 | No aparece `[STOMP] Conectado` | `.env` con `localhost`, backend caído o `/ws` bloqueado | Usa la IP LAN, revisa `[STOMP] Error` y confirma que el backend responde en `http://<IP>:8080` |
-| Las horas se ven +5 h | Contenedor en UTC | `TZ=America/Lima` en el compose o corregir la zona en el backend |
+| Las horas se ven +5 h | Backend anterior al fix de zona horaria o despliegue en UTC | El backend ya fija `America/Lima` en código; verifica la versión desplegada. El móvil no convierte los timestamp recibidos |
 | Se perdieron los datos demo | Se ejecutó `docker compose down -v` | Vuelve a levantar: Flyway re-siembra la base |
+| Flyway reporta *checksum mismatch* en V2 | El seed se amplió sobre una base ya migrada | Usa `FLYWAY_LOCATIONS=classpath:db/migration`, `flyway repair` o recrea el volumen |
 
 ## Créditos y licencia
 
