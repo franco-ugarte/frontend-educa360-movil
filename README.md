@@ -160,6 +160,11 @@ Solo hay una variable pública; se inyecta en el bundle en tiempo de compilació
 
 `.env` está en `.gitignore`; `.env.example` es la plantilla versionada.
 
+En EAS `preview` se usan además `GOOGLE_MAPS_API_KEY` (secreta, inyectada por el
+config plugin) y
+`EXPO_PUBLIC_API_URL=https://educa360-web-backend-production.up.railway.app`.
+El backend público usa HTTPS, así que no se habilita `cleartext`.
+
 `src/api/config.js` completa la ruta con `/api/v1` y define los timeouts:
 **15 s** para peticiones normales y **60 s** para subidas multipart.
 
@@ -596,6 +601,9 @@ no automatiza el alta múltiple. Solo se editan o eliminan los avisos propios.
   `app.json`; sin ella el mapa se ve vacío, aunque "Cómo llegar" y la distancia
   siguen funcionando. En web se usa el enlace a Google Maps, no
   `react-native-maps`.
+- **APK de demo**: el Release `preview-0e88c46` conserva las chips de cuentas
+  demo y apunta al backend público de Railway. Retirarlas antes de cualquier
+  build de tienda.
 
 ## Pruebas y validaciones
 
@@ -609,6 +617,10 @@ no automatiza el alta múltiple. Solo se editan o eliminan los avisos propios.
 | STOMP y polyfill | Bundle Android correcto tras integrarlos |
 | Mapa y GPS | Mini mapa, ruta y distancia verificados en bundle Android y web |
 | Permisos contextuales | Sin diálogos al iniciar sesión; se piden solo al usar la función |
+| `npx tsc --noEmit` | Correcto, sin errores de tipos |
+| `npx expo lint` | 0 errores / 2 warnings preexistentes (React Compiler) |
+| Build EAS `preview` | `FINISHED`; APK del Release verificado por SHA-256 |
+| Fix R8 / WorkManager | Reglas `keep` aplicadas y compiladas; arranque en frío pendiente de prueba en el dispositivo |
 | Handshake STOMP en dispositivo | Pendiente: requiere backend en marcha e IP LAN |
 | Prueba funcional | Login y endpoints de los 3 roles contra el backend |
 
@@ -622,10 +634,9 @@ npx expo export --platform web
 npx expo start             # prueba manual en Expo Go o navegador
 ```
 
-> `npx expo lint` genera la configuración de ESLint si no existe y hoy reporta
-> avisos del React Compiler en patrones preexistentes (`setState` dentro de
-> `useEffect`). No afectan la ejecución ni el bundle; quedan fuera del alcance de
-> esta entrega.
+> `npx expo lint` hoy reporta 2 warnings del React Compiler en patrones
+> preexistentes (`setState` dentro de `useEffect`) y 0 errores. No afectan la
+> ejecución ni el bundle; quedan fuera del alcance de esta entrega.
 
 ## Publicación y builds con EAS
 
@@ -658,6 +669,52 @@ npx eas-cli@latest build --profile preview --platform android
 `eas init` agrega `expo.extra.eas.projectId`, necesario también para el push
 remoto. El APK de `preview` se descarga desde el enlace que devuelve EAS y se
 instala con "Instalar desde origen desconocido".
+
+### Build final de demostración
+
+El APK entregado se compiló con:
+
+```bash
+npx eas-cli@latest build --platform android --profile preview --non-interactive
+```
+
+| Campo | Valor |
+|---|---|
+| Build ID | `1c82355a-0fb9-43fc-9e91-6c10aa1423cd` |
+| Commit | `0e88c46983c7ab667f247d59454740e4cd13a732` |
+| Estado | `FINISHED` |
+| Artefacto EAS | https://expo.dev/artifacts/eas/UmodXEa7blteXQHI_V9TLQWeiW96pu-LCaieXOGE_B8.apk |
+| Release GitHub | https://github.com/franco-ugarte/frontend-educa360-movil/releases/tag/preview-0e88c46 |
+| APK en el Release | `educa360.apk`, 81.4 MB |
+| SHA-256 | `58c7b7e6dd394b4827b7cdb2b03e63a98980f01a69664f31058fa1551e2080aa` |
+| Expiración del link EAS | 2026-12-13 |
+
+El asset de GitHub es idéntico al artefacto de EAS (mismo SHA-256). El Release
+está marcado como **pre-release**; no hay publicación en tiendas.
+
+### Fix de arranque en Android release
+
+Los builds `release` de Expo SDK 58 ejecutan R8 en modo estricto. R8 eliminaba el
+constructor sin argumentos de `androidx.work.impl.WorkDatabase_Impl`, por lo que
+WorkManager fallaba antes de React Native y la app se cerraba sin mostrar el
+Login. Se agregó `expo-build-properties@~58.0.12` con reglas `keep` en
+`app.json`:
+
+```json
+[
+  "expo-build-properties",
+  {
+    "android": {
+      "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class * extends androidx.work.InputMerger { <init>(); }"
+    }
+  }
+]
+```
+
+El plugin inyecta las reglas en `android/app/proguard-rules.pro` durante el
+prebuild. Se verificó el archivo generado y luego se eliminó `android/` porque
+el proyecto usa Continuous Native Generation; no se editaron carpetas nativas a
+mano.
 
 ### Variable de API en el build
 
@@ -743,6 +800,7 @@ Los recordatorios locales y el STOMP funcionan sin este paso.
 | Vuelvo al login solo | Token vencido o 401 del backend | Es el comportamiento esperado; inicia sesión otra vez |
 | No llegan push al celular | Expo Go + sin `projectId` + push apagado | Ver [Notificaciones](#notificaciones); requiere development build |
 | El mapa se ve vacío en un APK/AAB | Falta la API key de Google Maps en el build | Configura `androidGoogleMapsApiKey` (ver [Publicación y builds](#publicación-y-builds-con-eas)) |
+| La app se cierra antes del Login en un APK release | R8 eliminó el constructor de `WorkDatabase_Impl` (WorkManager) | Ya corregido con las reglas `keep` de `expo-build-properties`; ver [Fix de arranque](#fix-de-arranque-en-android-release) |
 | No aparece el diálogo de permisos | El permiso ya se respondió antes para Expo Go | Revísalo en los ajustes del sistema; el diálogo no se repite |
 | No aparece `[STOMP] Conectado` | `.env` con `localhost`, backend caído o `/ws` bloqueado | Usa la IP LAN, revisa `[STOMP] Error` y confirma que el backend responde en `http://<IP>:8080` |
 | Las horas se ven +5 h | Backend anterior al fix de zona horaria o despliegue en UTC | El backend ya fija `America/Lima` en código; verifica la versión desplegada. El móvil no convierte los timestamp recibidos |
