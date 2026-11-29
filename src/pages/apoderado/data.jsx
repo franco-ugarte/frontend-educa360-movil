@@ -150,6 +150,9 @@ export function ApoderadoDataProvider({ children }) {
       const next = lista.some((h) => h.estudianteId === current)
         ? current
         : lista[0]?.estudianteId ?? null;
+      // Mantener el ref sincronizado aquí evita que un refresco inicial
+      // consulte tickets del hijo anterior mientras el efecto aún no corre.
+      selectedIdRef.current = next;
       setSelectedId(next);
       if (childLoadedOnce.current) setChildReloadKey((k) => k + 1);
 
@@ -166,7 +169,10 @@ export function ApoderadoDataProvider({ children }) {
   }, []);
 
   const selectChild = useCallback((id) => {
-    if (id !== selectedIdRef.current) setSelectedId(id);
+    if (id !== selectedIdRef.current) {
+      selectedIdRef.current = id;
+      setSelectedId(id);
+    }
   }, []);
 
   const refreshComunicados = useCallback(async () => {
@@ -186,8 +192,10 @@ export function ApoderadoDataProvider({ children }) {
    * `false` si falló). El formulario la usa para validar duplicados contra el
    * servidor y no contra datos viejos de memoria.
    */
-  const refreshTickets = useCallback(async () => {
-    const id = selectedIdRef.current;
+  const refreshTickets = useCallback(async (hijoId) => {
+    // Si el formulario conoce al hijo activo, usamos ese id en lugar de
+    // depender del ref: así nunca se validan tickets del hijo anterior.
+    const id = hijoId ?? selectedIdRef.current;
     if (!id) return false;
     const result = await settle(api.ticketsHijo(id));
     if (result.ok && mounted.current && selectedIdRef.current === id) {

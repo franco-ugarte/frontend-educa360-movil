@@ -95,9 +95,12 @@ export default function JustificacionForm({
   const activos = useMemo(
     () =>
       (tickets || []).filter(
-        (t) => t.estado !== 'RECHAZADO' && t.fechaInasistencia === apiFecha
+        (t) =>
+          (hijo?.estudianteId == null || t.estudianteId === hijo.estudianteId) &&
+          t.estado !== 'RECHAZADO' &&
+          t.fechaInasistencia === apiFecha
       ),
-    [tickets, apiFecha]
+    [tickets, apiFecha, hijo?.estudianteId]
   );
 
   const hayActivo = activos.length > 0;
@@ -145,8 +148,8 @@ export default function JustificacionForm({
   // no venga de datos viejos o del hijo anterior.
   useEffect(() => {
     if (!open) return;
-    onRefreshTickets?.();
-  }, [open, onRefreshTickets]);
+    onRefreshTickets?.(hijo?.estudianteId);
+  }, [open, hijo?.estudianteId, onRefreshTickets]);
 
   const cambiarFecha = (event, date) => {
     if (Platform.OS !== 'ios') setShowPicker(false);
@@ -217,7 +220,9 @@ export default function JustificacionForm({
       // La lista en memoria puede estar vieja o mezclada al cambiar de hijo:
       // se revalida contra el servidor antes de enviar. Si la consulta falla,
       // se intenta igual y el backend sigue siendo la autoridad final (409).
-      const frescos = onRefreshTickets ? await onRefreshTickets() : null;
+      const frescos = onRefreshTickets
+        ? await onRefreshTickets(hijo.estudianteId)
+        : null;
       if (Array.isArray(frescos)) {
         const conflictos = conflictosEn(frescos, apiFecha, bloqueId);
         if (conflictos.length) {
